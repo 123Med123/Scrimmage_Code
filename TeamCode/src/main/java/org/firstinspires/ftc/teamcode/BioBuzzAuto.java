@@ -50,8 +50,15 @@ public class BioBuzzAuto extends OpMode {
 
     /** Blue poses are used as written; for red they are rotated 180 degrees around (72, 72). */
     private Pose alliance(double x, double y, double headingRad) {
-        if (!RED) return new Pose(x, y, headingRad);
-        return new Pose(FIELD - x, FIELD - y, headingRad + Math.PI);
+        if (!RED) return new Pose(x, y, wrap(headingRad));
+        return new Pose(FIELD - x, FIELD - y, wrap(headingRad + Math.PI));
+    }
+
+    /** Wrap an angle to (-pi, pi] so red (180 + 180 = 360) does not end up as an unnormalized heading. */
+    private static double wrap(double rad) {
+        while (rad > Math.PI) rad -= 2 * Math.PI;
+        while (rad <= -Math.PI) rad += 2 * Math.PI;
+        return rad;
     }
 
     @Override
@@ -86,10 +93,20 @@ public class BioBuzzAuto extends OpMode {
         state = 0;
     }
 
+    private void savePose() {
+        Pose p = follower.getPose();
+        if (p != null) PoseStorage.pose = new Pose(p.getX(), p.getY(), p.getHeading());   // copy, not the live object
+    }
+
+    @Override
+    public void stop() {
+        if (follower != null) savePose();   // final pose, even if the OpMode is stopped early
+    }
+
     @Override
     public void loop() {
         follower.update();
-        PoseStorage.pose = follower.getPose();   // lets TeleOp start where the Auto ended
+        savePose();   // lets TeleOp start where the Auto ended
 
         switch (state) {
             case 0: // optional delay, then go

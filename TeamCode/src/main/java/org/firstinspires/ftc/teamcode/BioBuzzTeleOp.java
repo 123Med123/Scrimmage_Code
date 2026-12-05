@@ -36,13 +36,15 @@ public class BioBuzzTeleOp extends OpMode {
     // ---- Same numbers as BioBuzzAuto ----
     private static final double FIELD = 144;
     private static final double ROBOT_LENGTH = 17.3;
+    private static final double ROBOT_WIDTH = 18.6;
     private static final double ZONE_Y_MIN = 24, ZONE_Y_MAX = 48;
     private static final double WALL_GAP = 4;
 
     // Used only when no Auto ran first: where the robot sits at the start of TeleOp.
-    private static final Pose DEFAULT_START = new Pose(FIELD - 17.3 / 2.0, 58.3, Math.toRadians(180));
+    private static final Pose DEFAULT_START = new Pose(FIELD - ROBOT_LENGTH / 2.0, ZONE_Y_MAX + ROBOT_WIDTH / 2.0 + 1, Math.toRadians(180));
 
     // Which way is "forward" for the driver in field-centric mode (degrees in Pedro coordinates, 90 = toward +y).
+    // Red is rotated 180 degrees, so the driver faces the other way.
     private static final double DRIVER_FORWARD_DEG = 90;
 
     private static final double SLOW_FACTOR = 0.4;
@@ -53,16 +55,25 @@ public class BioBuzzTeleOp extends OpMode {
     private boolean fieldCentric = false;
     private boolean automated = false;
     private boolean yWas, aWas, backWas;
+    private double forwardOffsetRad;   // field heading (radians) that the stick's "forward" maps to in field-centric
 
     private Pose alliance(Pose p) {
-        if (!RED) return p;
-        return new Pose(FIELD - p.getX(), FIELD - p.getY(), p.getHeading() + Math.PI);
+        if (!RED) return new Pose(p.getX(), p.getY(), wrap(p.getHeading()));
+        return new Pose(FIELD - p.getX(), FIELD - p.getY(), wrap(p.getHeading() + Math.PI));
+    }
+
+    /** Wrap an angle to (-pi, pi]. */
+    private static double wrap(double rad) {
+        while (rad > Math.PI) rad -= 2 * Math.PI;
+        while (rad <= -Math.PI) rad += 2 * Math.PI;
+        return rad;
     }
 
     @Override
     public void init() {
         follower = Constants.createFollower(hardwareMap);
         follower.setStartingPose(PoseStorage.pose != null ? PoseStorage.pose : alliance(DEFAULT_START));
+        forwardOffsetRad = wrap(Math.toRadians(DRIVER_FORWARD_DEG) + (RED ? Math.PI : 0));
         intake = hardwareMap.get(DcMotor.class, "intakeMotor");
         telemetry.addLine("Ready. A = auto-park, B = cancel, Y = field/robot centric.");
         telemetry.update();
@@ -75,15 +86,14 @@ public class BioBuzzTeleOp extends OpMode {
 
     @Override
     public void loop() {
-        follower.update();
-
         // ---- Buttons ----
         if (gamepad1.y && !yWas) fieldCentric = !fieldCentric;
         yWas = gamepad1.y;
 
         if (gamepad1.back && !backWas) {
-            Pose p = follower.getPose();
-            follower.setPose(new Pose(p.getX(), p.getY(), Math.toRadians(DRIVER_FORWARD_DEG)));
+            // Make the direction the robot faces right now the driver's "forward". Do not call setPose here:
+            // that would corrupt the localizer heading and any path being followed.
+            forwardOffsetRad = follower.getHeading();
         }
         backWas = gamepad1.back;
 
@@ -109,8 +119,12 @@ public class BioBuzzTeleOp extends OpMode {
                     -gamepad1.left_stick_y * scale,
                     -gamepad1.left_stick_x * scale,
                     -gamepad1.right_stick_x * scale,
-                    !fieldCentric);   // true = robot-centric
+                    !fieldCentric,    // true = robot-centric
+                    forwardOffsetRad);   // used only when field-centric
         }
+
+        // Update after the drive inputs are set so they take effect this loop, not next.
+        follower.update();
 
         // ---- Intake ----
         intake.setPower(INTAKE_POWER * (gamepad1.right_trigger - gamepad1.left_trigger));
