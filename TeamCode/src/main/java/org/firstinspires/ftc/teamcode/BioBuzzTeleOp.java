@@ -1,86 +1,124 @@
 package org.firstinspires.ftc.teamcode;
 
-import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
-import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.pedropathing.follower.Follower;
+import com.pedropathing.geometry.BezierLine;
+import com.pedropathing.geometry.Pose;
+import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
-import com.qualcomm.robotcore.hardware.DcMotorSimple;
-import com.qualcomm.robotcore.hardware.IMU;
+
+import org.firstinspires.ftc.teamcode.pedroPathing.Constants; // created by the Pedro Quickstart
 
 /**
- * BIOBUZZ TeleOp: mecanum drive + intake on gamepad1.
- * Drive is robot-centric by default. Press Y to toggle field-centric, and Back to reset the heading.
+ * BIOBUZZ TeleOp using Pedro Pathing for driving and positioning.
  *
- * Config names: frontLeft, frontRight, backLeft, backRight, intakeMotor, imu
+ * Gamepad 1
+ *   Left stick   drive and strafe
+ *   Right stick  turn
+ *   Left bumper  slow mode
+ *   Right trigger / left trigger  intake in / out
+ *   Y            toggle robot-centric / field-centric
+ *   Back         set the current heading as "forward" for field-centric
+ *   A            auto-drive to the loading zone to park (Pedro path)
+ *   B            cancel the auto-drive and take back control
+ *
+ * Drive motor names and odometry come from Pedro's Constants.java. The only config name used here is
+ * intakeMotor. The TeleOp starts from the pose the Auto ended at (PoseStorage), or from the start pose below.
+ *
+ * Blue coordinates; set RED to rotate everything 180 degrees around the field center.
+ * Keep the robot and zone numbers in sync with BioBuzzAuto.java.
  */
 @TeleOp(name = "BioBuzz TeleOp", group = "BioBuzz")
-public class BioBuzzTeleOp extends LinearOpMode {
+public class BioBuzzTeleOp extends OpMode {
 
-    // ---- Tunable ----
-    private static final double SLOW_FACTOR = 0.4;   // hold left bumper for precision driving
+    private static final boolean RED = false;
+
+    // ---- Same numbers as BioBuzzAuto ----
+    private static final double FIELD = 144;
+    private static final double ROBOT_LENGTH = 17.3;
+    private static final double ZONE_Y_MIN = 24, ZONE_Y_MAX = 48;
+    private static final double WALL_GAP = 4;
+
+    // Used only when no Auto ran first: where the robot sits at the start of TeleOp.
+    private static final Pose DEFAULT_START = new Pose(FIELD - 17.3 / 2.0, 58.3, Math.toRadians(180));
+
+    // Which way is "forward" for the driver in field-centric mode (degrees in Pedro coordinates, 90 = toward +y).
+    private static final double DRIVER_FORWARD_DEG = 90;
+
+    private static final double SLOW_FACTOR = 0.4;
     private static final double INTAKE_POWER = 1.0;
 
-    // Hub orientation for the field-centric IMU. Change to match how the Control Hub is mounted.
-    private static final RevHubOrientationOnRobot.LogoFacingDirection LOGO = RevHubOrientationOnRobot.LogoFacingDirection.UP;
-    private static final RevHubOrientationOnRobot.UsbFacingDirection USB = RevHubOrientationOnRobot.UsbFacingDirection.FORWARD;
+    private Follower follower;
+    private DcMotor intake;
+    private boolean fieldCentric = false;
+    private boolean automated = false;
+    private boolean yWas, aWas, backWas;
+
+    private Pose alliance(Pose p) {
+        if (!RED) return p;
+        return new Pose(FIELD - p.getX(), FIELD - p.getY(), p.getHeading() + Math.PI);
+    }
 
     @Override
-    public void runOpMode() {
-        DcMotor fl = hardwareMap.get(DcMotor.class, "frontLeft");
-        DcMotor fr = hardwareMap.get(DcMotor.class, "frontRight");
-        DcMotor bl = hardwareMap.get(DcMotor.class, "backLeft");
-        DcMotor br = hardwareMap.get(DcMotor.class, "backRight");
-        DcMotor intake = hardwareMap.get(DcMotor.class, "intakeMotor");
-        IMU imu = hardwareMap.get(IMU.class, "imu");
-
-        // Left side reversed. If the robot drives backward or spins wrong, flip these.
-        fl.setDirection(DcMotorSimple.Direction.REVERSE);
-        bl.setDirection(DcMotorSimple.Direction.REVERSE);
-        fr.setDirection(DcMotorSimple.Direction.FORWARD);
-        br.setDirection(DcMotorSimple.Direction.FORWARD);
-        for (DcMotor m : new DcMotor[]{fl, fr, bl, br}) {
-            m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        }
-
-        imu.initialize(new IMU.Parameters(new RevHubOrientationOnRobot(LOGO, USB)));
-
-        boolean fieldCentric = false;
-        boolean yWas = false;
-
-        telemetry.addLine("Ready. Left stick drive, right stick turn.");
+    public void init() {
+        follower = Constants.createFollower(hardwareMap);
+        follower.setStartingPose(PoseStorage.pose != null ? PoseStorage.pose : alliance(DEFAULT_START));
+        intake = hardwareMap.get(DcMotor.class, "intakeMotor");
+        telemetry.addLine("Ready. A = auto-park, B = cancel, Y = field/robot centric.");
         telemetry.update();
-        waitForStart();
+    }
 
-        while (opModeIsActive()) {
-            // Mode toggle and heading reset
-            if (gamepad1.y && !yWas) fieldCentric = !fieldCentric;
-            yWas = gamepad1.y;
-            if (gamepad1.back) imu.resetYaw();
+    @Override
+    public void start() {
+        follower.startTeleopDrive();
+    }
 
-            double y = -gamepad1.left_stick_y;     // forward
-            double x = gamepad1.left_stick_x;      // strafe right
-            double turn = gamepad1.right_stick_x;  // rotate right
+    @Override
+    public void loop() {
+        follower.update();
 
-            if (fieldCentric) {
-                double heading = imu.getRobotYawPitchRollAngles().getYaw(org.firstinspires.ftc.robotcore.external.navigation.AngleUnit.RADIANS);
-                double rotX = x * Math.cos(-heading) - y * Math.sin(-heading);
-                double rotY = x * Math.sin(-heading) + y * Math.cos(-heading);
-                x = rotX * 1.1;   // counteract imperfect strafing
-                y = rotY;
-            }
+        // ---- Buttons ----
+        if (gamepad1.y && !yWas) fieldCentric = !fieldCentric;
+        yWas = gamepad1.y;
 
-            double denom = Math.max(1.0, Math.abs(y) + Math.abs(x) + Math.abs(turn));
-            double scale = gamepad1.left_bumper ? SLOW_FACTOR : 1.0;
-            fl.setPower(scale * (y + x + turn) / denom);
-            bl.setPower(scale * (y - x + turn) / denom);
-            fr.setPower(scale * (y - x - turn) / denom);
-            br.setPower(scale * (y + x - turn) / denom);
-
-            // Intake: right trigger in, left trigger out
-            intake.setPower(INTAKE_POWER * (gamepad1.right_trigger - gamepad1.left_trigger));
-
-            telemetry.addData("mode", fieldCentric ? "FIELD-CENTRIC" : "ROBOT-CENTRIC");
-            telemetry.update();
+        if (gamepad1.back && !backWas) {
+            Pose p = follower.getPose();
+            follower.setPose(new Pose(p.getX(), p.getY(), Math.toRadians(DRIVER_FORWARD_DEG)));
         }
+        backWas = gamepad1.back;
+
+        if (gamepad1.a && !aWas && !automated) {
+            Pose now = follower.getPose();
+            Pose park = alliance(new Pose(FIELD - WALL_GAP - ROBOT_LENGTH / 2.0, (ZONE_Y_MIN + ZONE_Y_MAX) / 2.0, Math.toRadians(180)));
+            follower.followPath(follower.pathBuilder()
+                    .addPath(new BezierLine(now, park))
+                    .setLinearHeadingInterpolation(now.getHeading(), park.getHeading())
+                    .build(), true);
+            automated = true;
+        }
+        aWas = gamepad1.a;
+
+        // ---- Driving ----
+        if (automated && (gamepad1.b || !follower.isBusy())) {
+            follower.startTeleopDrive();
+            automated = false;
+        }
+        if (!automated) {
+            double scale = gamepad1.left_bumper ? SLOW_FACTOR : 1.0;
+            follower.setTeleOpDrive(
+                    -gamepad1.left_stick_y * scale,
+                    -gamepad1.left_stick_x * scale,
+                    -gamepad1.right_stick_x * scale,
+                    !fieldCentric);   // true = robot-centric
+        }
+
+        // ---- Intake ----
+        intake.setPower(INTAKE_POWER * (gamepad1.right_trigger - gamepad1.left_trigger));
+
+        telemetry.addData("mode", automated ? "AUTO-PARK" : (fieldCentric ? "FIELD-CENTRIC" : "ROBOT-CENTRIC"));
+        telemetry.addData("x", "%.1f", follower.getPose().getX());
+        telemetry.addData("y", "%.1f", follower.getPose().getY());
+        telemetry.addData("heading deg", "%.0f", Math.toDegrees(follower.getPose().getHeading()));
+        telemetry.update();
     }
 }

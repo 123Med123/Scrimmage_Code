@@ -89,6 +89,7 @@ public class BioBuzzAuto extends OpMode {
     @Override
     public void loop() {
         follower.update();
+        PoseStorage.pose = follower.getPose();   // lets TeleOp start where the Auto ended
 
         switch (state) {
             case 0: // optional delay, then go
