@@ -31,8 +31,9 @@ public class BioBuzzAuto extends OpMode {
     private static final double  START_DELAY_S = 0;        // wait before moving, e.g. to let a partner go first
 
     // ---- Robot (measure your robot, inches) ----
-    private static final double ROBOT_LENGTH = 17.0;       // front to back
-    private static final double ROBOT_WIDTH  = 16.5;       // side to side
+    // From Sideplates.stl in Blender (units read as mm): width 472 mm incl. wheels, length 440 mm.
+    private static final double ROBOT_LENGTH = 17.3;       // front to back (440 mm)
+    private static final double ROBOT_WIDTH  = 18.6;       // side to side incl. wheels (472 mm), over the 18 in start cube
 
     // ---- Field and loading zone, BLUE side (inches) ----
     private static final double FIELD        = 144;
