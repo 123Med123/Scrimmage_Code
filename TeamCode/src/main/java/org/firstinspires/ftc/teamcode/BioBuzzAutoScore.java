@@ -129,7 +129,7 @@ public class BioBuzzAutoScore extends OpMode {
         stateTimer.reset();
     }
 
-    private void startPark(Pose from) {
+    private void startPark() {
         shooter.stop();
         intake.setPower(0);
         // Build the park path from wherever the robot is now.
@@ -156,7 +156,7 @@ public class BioBuzzAutoScore extends OpMode {
         savePose();
 
         // Out of time: abandon whatever is going on and park (LEAVE + PARK = 8 points).
-        if (total.seconds() >= PARK_BY_S && state < 9) startPark(null);
+        if (total.seconds() >= PARK_BY_S && state < 9) startPark();
 
         switch (state) {
             case 0: // drive to the shoot point, spinning up on the way
